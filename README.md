@@ -1,6 +1,6 @@
 # 视频合并工具（多显卡自适应版）
 
-**版本**：1.0.1 ｜ **运行环境**：Windows 10 / 11 64 位
+**版本**：1.0.2 ｜ **运行环境**：Windows 10 / 11 64 位
 
 按**第一个视频的格式**归一化并合并多个视频：编码、分辨率、帧率、像素格式、音频编码/采样率/声道不一致的分段自动转成参考格式再拼接；格式一致的分段直接流拷贝，不重编码。优先使用显卡 QSV 硬编，QSV 不可用时自动回退 CPU 软件编码，兼容各类显卡与无显卡环境。
 
@@ -75,7 +75,7 @@ python merge_core.py --out merged.mp4 --files 1.mp4 2.mp4 3.mp4
 ## 常见问题
 
 - **日志出现 QSV 失败后自动 software**：驱动未装/未识别显卡，转码走 CPU，功能不受影响。
-- **合并时报 `Invalid data found when processing input` / `Error muxing a packet`**：通常是某段音频 Profile 与参考不一致（如 HE-AACv2 混入 AAC-LC），当前版本已自动识别并把该段音频重编码归一化；若仍失败，临时目录下的 `ffmpeg_full.log` 保留了 ffmpeg 完整原始输出，可据此定位具体分段。
+- **合并时报 `Invalid data found when processing input` / `Error muxing a packet`**：两类常见原因，当前版本均已自动处理——① 中间分段曾用 Matroska(mkv) 容器，拷贝 HEVC/B 帧流时会丢失视频 DTS，最终封装 MP4 被严格校验拒绝，现已统一改用 MP4 中间件保留 DTS；② HE-AAC / HE-AACv2 音频与 AAC-LC 混封会按 LC 配置解码 v2 码流报错，内置编码器只能产出 LC，因此非 LC 的 AAC 段会自动重编码归一化为 LC。若仍失败，临时目录下的 `ffmpeg_full.log` 保留了 ffmpeg 完整原始输出，可据此定位具体分段。
 - **某文件解析失败被中止**：日志会给出具体文件名，先单独用播放器/ffprobe 检查该文件是否损坏、能否正常播放。
 - **输出 MP4 时 HEVC 报错**：改用 `.mkv` 输出，或在界面把编码器选 `h264_qsv`。
 - **10bit (HDR) 视频**：自动保持 p010 像素格式，HEVC Main10 用 `hevc_qsv`。

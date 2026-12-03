@@ -17,7 +17,7 @@ from tkinter import ttk, filedialog, messagebox
 
 import merge_core
 
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.0.2"
 DEFAULT_FFMPEG_DIR = merge_core.DEFAULT_FFMPEG_DIR
 
 

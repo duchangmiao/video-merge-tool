@@ -324,6 +324,17 @@ def fps_close(a: float, b: float, tol: float = 0.15) -> bool:
     return abs(a - b) <= tol
 
 
+def _aac_copyable_profile(profile: str) -> bool:
+    """AAC 流能否直接流拷贝进合并产物。
+
+    内置 aac 编码器只能产出 AAC-LC；HE-AAC / HE-AACv2 与 LC 混封到同一 MP4 时，
+    按 LC 配置解码 v2 码流会报错（Reserved bit set / Prediction is not allowed）。
+    因此只有 LC（或未标注 Profile）的 AAC 可拷贝，其余一律重编码归一化为 LC。
+    """
+    p = (profile or "").strip().lower().replace("_", " ")
+    return p in ("", "lc", "aac-lc", "low complexity")
+
+
 def probe_files(files: List[str], ffprobe: str,
                 log: Callable[[str], None]) -> tuple:
     """逐个探针解析；不中途中止，返回 (有效 MediaInfo 列表, 损坏文件列表)。
@@ -385,11 +396,10 @@ def plan_segments(infos: List[MediaInfo], log: Callable[[str], None],
         elif sa is None or ra is None:
             audio_ok = False
         else:
-            # 编码名/采样率/声道一致；Profile（如 AAC-LC 与 HE-AACv2）不同也需归一化
-            profile_ok = (not sa.profile or not ra.profile
-                          or sa.profile == ra.profile)
+            # 编码名/采样率/声道一致；内置编码器只能产出 AAC-LC，
+            # HE-AAC / HE-AACv2 即使与参考相同也需重编码归一化为 LC。
             audio_ok = (sa.codec == ra.codec
-                        and profile_ok
+                        and _aac_copyable_profile(sa.profile)
                         and sa.sample_rate == ra.sample_rate
                         and sa.channels == ra.channels)
 
@@ -575,7 +585,11 @@ def rewrap_segment(ffmpeg: str, seg: SegmentPlan, ref: MediaInfo, out_path: str,
                    progress_cb: Callable[[float, str], None],
                    cancel_flag: threading.Event,
                    raw_fh=None) -> bool:
-    """拷贝段重封装为 mkv：不重编码，仅修正时间戳/edit list，保证 concat 时间轴连续。
+    """拷贝段重封装为 mp4：不重编码，仅修正时间戳/edit list，保证 concat 时间轴连续。
+
+    中间件统一用 MP4 容器：Matroska(mkv) 在拷贝 HEVC/B 帧流时会丢失视频 DTS，
+    最终 concat 拷贝封装 MP4 时会被严格校验拒绝（Invalid data found / Error muxing）；
+    MP4 容器会显式保存 DTS，拼接封装更稳。
 
     只保留第 1 路视频与第 1 路音频，丢弃字幕/附件等可能导致 MP4 封装失败的流；
     参考有音轨而本段无音轨时，补一条等长静音轨。
@@ -692,7 +706,7 @@ class MergeJob:
             for seg in plans:
                 if self.cancel_flag.is_set():
                     return False
-                seg_norm = os.path.join(work_dir, f"seg_{seg.index:03d}.mkv")
+                seg_norm = os.path.join(work_dir, f"seg_{seg.index:03d}.mp4")
                 seg.norm_path = seg_norm
 
                 def seg_progress(f: float, s: str) -> None:
